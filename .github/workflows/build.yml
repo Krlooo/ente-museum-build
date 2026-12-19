@@ -61,15 +61,17 @@ jobs:
         run: |
           set -euo pipefail
           f=cmd/museum/main.go
-          # Both spellings upstream has used: server.Run(fmt.Sprintf(":%d", port)) / httpServer.Addr = ...,
-          # and http.ListenAndServe(":2112", nil) / &http.Server{Addr: ":2112"}.
+          # Spellings upstream has used for the API port: server.Run(fmt.Sprintf(":%d", port)) /
+          # httpServer.Addr = ... ; and net.JoinHostPort(viper.GetString("http.host"), ...) since 19-dec-2026.
+          # Metrics: http.ListenAndServe(":2112", nil) / &http.Server{Addr: ":2112"}.
           sed -i 's|fmt.Sprintf(":%d", port)|fmt.Sprintf("%s:%d", krloEnvOr("MUSEUM_LISTEN_HOST", ""), port)|' $f
+          sed -i 's|net.JoinHostPort(viper.GetString("http.host"), strconv.Itoa(port))|net.JoinHostPort(krloEnvOr("MUSEUM_LISTEN_HOST", viper.GetString("http.host")), strconv.Itoa(port))|' $f
           sed -i 's|":2112"|krloEnvOr("MUSEUM_METRICS_ADDR", ":2112")|' $f
           printf '\n// krloEnvOr: added by Krlooo/ente-museum-build (listen-address patch).\nfunc krloEnvOr(k, d string) string {\n\tif v := os.Getenv(k); v != "" {\n\t\treturn v\n\t}\n\treturn d\n}\n' >> $f
           # Fail loudly if upstream changed those lines.
           [ "$(grep -c 'krloEnvOr("MUSEUM_LISTEN_HOST"' $f)" -ge 1 ] || { echo "listen patch did not apply"; exit 1; }
           [ "$(grep -c 'krloEnvOr("MUSEUM_METRICS_ADDR"' $f)" -ge 1 ] || { echo "metrics patch did not apply"; exit 1; }
-          ! grep -n '":%d"\|":2112"' $f | grep -v krloEnvOr || { echo "an unpatched listen address is left"; exit 1; }
+          ! grep -n '":%d"\|":2112"\|JoinHostPort(viper.GetString("http.host")' $f | grep -v krloEnvOr || { echo "an unpatched listen address is left"; exit 1; }
           git -C .. diff --stat
 
       - name: Set up Go
